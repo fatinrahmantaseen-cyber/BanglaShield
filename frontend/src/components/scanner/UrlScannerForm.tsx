@@ -95,7 +95,7 @@ export function UrlScannerForm({
           <h2>Inspect Target URL</h2>
         </div>
         <p className="text-xs sm:text-sm text-slate-400">
-          Analyzes URL structure and regional deception patterns via the local FastAPI heuristic engine.
+          Analyzes URL structure and regional deception patterns via the FastAPI heuristic engine.
         </p>
       </div>
 
@@ -194,7 +194,7 @@ export function UrlScannerForm({
       </div>
 
       <div className="mt-3 text-[11px] text-slate-400">
-        🛡️ <strong>Safety Sandbox:</strong> BanglaShield inspects lexical structure locally through FastAPI. It never connects, fetches content, or pings the submitted URL.
+        🛡️ <strong>Safety Sandbox:</strong> BanglaShield inspects lexical structure safely through FastAPI. It never connects, fetches content, or pings the submitted URL.
       </div>
     </div>
   );

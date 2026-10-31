@@ -182,8 +182,35 @@ Analyzes an SMS or text message across Bangla, Banglish, and English for decepti
 
 ## 4. Running Automated Tests
 
-To run the complete test suite (36 tests):
+To run the complete test suite (39 tests):
 
 ```powershell
 .\.venv\Scripts\pytest.exe backend/tests -v
 ```
+
+---
+
+## 5. Production Deployment (Render)
+
+The FastAPI backend is designed for direct deployment as a Python Web Service on [Render](https://render.com/).
+
+### Deployment Settings
+
+| Setting | Value (Repository Root) | Value (If Root Directory is `backend`) |
+| :--- | :--- | :--- |
+| **Runtime** | `Python` | `Python` |
+| **Root Directory** | *(leave blank / root)* | `backend` |
+| **Build Command** | `pip install -r backend/requirements.txt` | `pip install -r requirements.txt` |
+| **Start Command** | `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT` | `uvicorn app.main:app --host 0.0.0.0 --port $PORT` |
+| **Health Check Path**| `/health` | `/health` |
+| **Auto-Deploy** | `Yes` (deploys on git push) | `Yes` |
+
+### Required Environment Variables (Render Dashboard)
+
+| Variable Name | Description | Example Value |
+| :--- | :--- | :--- |
+| `FRONTEND_ORIGIN` | Your deployed Vercel frontend origin (strictly enforced via CORS; no wildcards) | `https://banglashield.vercel.app` |
+| `PYTHON_VERSION` | Python runtime version on Render | `3.12.8` |
+
+> [!NOTE]
+> Render free-tier instances sleep after 15 minutes of inactivity. When a new request arrives, Render automatically spins the service up within 30–60 seconds. The frontend includes graceful timeout and retry handling for this wake-up behavior.

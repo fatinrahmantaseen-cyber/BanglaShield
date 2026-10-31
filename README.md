@@ -1,6 +1,6 @@
 # BanglaShield (বাংলাশিল্ড)
 
-[![FastAPI Tests](https://img.shields.io/badge/Backend%20Tests-36%20Passed-emerald.svg)](#running-automated-tests)
+[![FastAPI Tests](https://img.shields.io/badge/Backend%20Tests-39%20Passed-emerald.svg)](#running-automated-tests)
 [![Next.js](https://img.shields.io/badge/Frontend-Next.js%2016-blue.svg)](frontend/)
 [![FastAPI](https://img.shields.io/badge/Backend-FastAPI%200.158-cyan.svg)](backend/)
 [![Python](https://img.shields.io/badge/Python-3.14-blue.svg)](backend/)
@@ -26,6 +26,7 @@ BanglaShield is a cybersecurity portfolio project designed to identify deceptive
 - [Prerequisites (Windows)](#prerequisites-windows)
 - [Local Setup & Running](#local-setup--running)
 - [Running Automated Tests](#running-automated-tests)
+- [Public Deployment Guide (Vercel & Render)](#public-deployment-guide-vercel--render)
 - [Security & Privacy Guarantees](#security--privacy-guarantees)
 - [Future Development Roadmap](#future-development-roadmap)
 
@@ -282,18 +283,22 @@ The backend scores URLs and messages on an additive **Heuristic Risk Index (0 - 
 
 ```text
 BanglaShield/
+├── .env.example                 # Root environment variables reference
 ├── .gitignore                   # Excludes .venv, node_modules, build outputs, and caches
 ├── README.md                    # Project documentation (this file)
+├── render.yaml                  # Render Blueprint deployment specification
 ├── backend/                     # Python FastAPI application
-│   ├── README.md                # Dedicated backend documentation
+│   ├── .env.example             # Backend environment template (FRONTEND_ORIGIN, PORT)
+│   ├── README.md                # Dedicated backend documentation & deployment guide
 │   ├── requirements.txt         # Backend Python dependencies
+│   ├── run.py                   # Production-ready entry point with dynamic $PORT support
 │   ├── app/
 │   │   ├── __init__.py
 │   │   ├── main.py              # FastAPI app, CORS, error handling, logging
 │   │   ├── schemas.py           # Pydantic v2 validation models
 │   │   ├── core/
 │   │   │   ├── __init__.py
-│   │   │   └── config.py        # Settings (schemes, length limits, CORS)
+│   │   │   └── config.py        # Settings (schemes, length limits, CORS origins)
 │   │   └── services/
 │   │       ├── __init__.py
 │   │       ├── heuristic_analyzer.py # Pure offline URL heuristic analysis
@@ -301,10 +306,11 @@ BanglaShield/
 │   └── tests/
 │       ├── __init__.py
 │       ├── conftest.py          # Pytest fixtures and test client
-│       ├── test_health.py       # GET /health tests
+│       ├── test_health.py       # GET /health & CORS origin validation tests
 │       ├── test_scanner.py      # 20 URL scanner tests
 │       └── test_message_analyzer.py # 15 scam message analyzer tests
 └── frontend/                    # Next.js frontend application
+    ├── .env.example             # Frontend environment template (NEXT_PUBLIC_API_BASE_URL)
     ├── package.json             # Frontend dependency manifests
     ├── tsconfig.json            # TypeScript configuration
     ├── next.config.ts           # Next.js configuration
@@ -397,8 +403,9 @@ From the project root:
 ```powershell
 .\.venv\Scripts\pytest.exe backend/tests -v
 ```
-Executes **36 automated tests** covering:
+Executes **39 automated tests** covering:
 - Health check endpoint verification
+- Production CORS origin validation (whitelisting vs rejection)
 - Baseline HTTPS and recognized Bangladesh official domains
 - Unencrypted HTTP and raw IP address flags
 - Regional brand impersonation and high-abuse TLDs
@@ -424,12 +431,102 @@ npm run build
 
 ---
 
+## Public Deployment Guide (Vercel & Render)
+
+BanglaShield is designed for a modern decoupled cloud deployment: the **Next.js frontend** deploys to [Vercel](https://vercel.com/) and the **FastAPI backend** deploys to [Render](https://render.com/) as a Web Service.
+
+```
+┌─────────────────────────────────┐        HTTPS Requests        ┌──────────────────────────────────┐
+│         Vercel (Frontend)       │ ───────────────────────────> │         Render (Backend)         │
+│  https://banglashield.vercel.app│ <─────────────────────────── │ https://banglashield.onrender.com│
+└─────────────────────────────────┘        Allowed CORS          └──────────────────────────────────┘
+```
+
+### Part 1: Deploy the Backend on Render
+
+1. **Sign In & Create Web Service:**
+   - Log into your [Render Dashboard](https://dashboard.render.com/).
+   - Click **New +** -> **Web Service**.
+   - Connect your GitHub repository (`fatinrahmantaseen-cyber/BanglaShield`).
+
+2. **Configure Service Settings:**
+   Depending on whether you set a Root Directory:
+   - **Option A (Default - Root directory left blank):**
+     - **Name:** `banglashield-api` (or preferred name)
+     - **Region:** Choose closest to your audience (e.g., Singapore or Frankfurt)
+     - **Branch:** `main`
+     - **Root Directory:** *(leave blank)*
+     - **Runtime:** `Python 3`
+     - **Build Command:** `pip install -r backend/requirements.txt`
+     - **Start Command:** `python backend/run.py` *(or `uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT`)*
+   - **Option B (Root directory set to `backend`):**
+     - **Root Directory:** `backend`
+     - **Build Command:** `pip install -r requirements.txt`
+     - **Start Command:** `python run.py` *(or `uvicorn app.main:app --host 0.0.0.0 --port $PORT`)*
+
+3. **Configure Environment Variables:**
+   Under **Environment Variables**, add:
+   - `PYTHON_VERSION`: `3.14.7` (or `3.12+`)
+   - `FRONTEND_ORIGIN`: Your public Vercel URL (e.g. `https://banglashield.vercel.app` — no trailing slash).
+     *(Tip: If deploying Render first, set this to `http://localhost:3000` temporarily, then update it once Vercel assigns your production domain).*
+
+4. **Health Check Path:**
+   - Under **Advanced Settings**, set **Health Check Path** to `/health`.
+   - Render will verify that `GET /health` returns HTTP 200 before routing live traffic.
+
+5. **Deploy & Verify:**
+   - Click **Create Web Service**.
+   - Once deployed, visit `https://<your-service-name>.onrender.com/health`.
+   - Verify the JSON response: `{"status": "healthy", "service": "BanglaShield Cybersecurity API", "version": "0.2.0"}`.
+
+> [!NOTE]
+> **Render Free Tier Cold Starts:** Render free-tier web services spin down after 15 minutes of inactivity. When a new scan or analysis request arrives, the first request may take 30 to 60 seconds while the container initializes. The BanglaShield frontend displays an informative banner explaining this wake-up state.
+
+---
+
+### Part 2: Deploy the Frontend on Vercel
+
+1. **Sign In & Import Repository:**
+   - Log into your [Vercel Dashboard](https://vercel.com/).
+   - Click **Add New...** -> **Project**.
+   - Select your GitHub repository (`BanglaShield`).
+
+2. **Configure Project Settings:**
+   - **Framework Preset:** `Next.js` (auto-detected).
+   - **Root Directory:** Click **Edit** and select `frontend`. *(Essential for Next.js monorepo detection).*
+   - **Build Command:** `next build` (default).
+   - **Output Directory:** `.next` (default).
+   - **Install Command:** `npm install` (default).
+
+3. **Configure Environment Variables:**
+   Under **Environment Variables**, add:
+   - `NEXT_PUBLIC_API_BASE_URL`: The public URL of your Render backend (e.g. `https://banglashield.onrender.com` — no trailing slash).
+
+4. **Deploy & Verify:**
+   - Click **Deploy**.
+   - Once the build succeeds, visit your production Vercel URL (e.g. `https://banglashield.vercel.app`).
+   - Confirm that the top navigation badge displays **FastAPI Connected**.
+   - Perform a sample URL scan and message analysis to verify end-to-end communication.
+
+---
+
+### Part 3: Synchronize CORS
+
+After Vercel assigns your production domain (e.g., `https://banglashield-xyz.vercel.app` or a custom domain):
+1. Go to your Render backend dashboard -> **Environment**.
+2. Update `FRONTEND_ORIGIN` to your exact Vercel production URL (e.g., `https://banglashield.vercel.app`).
+3. If you have multiple domains (e.g. preview branch domains or custom domains), supply them comma-separated in `ALLOWED_ORIGINS`:
+   `ALLOWED_ORIGINS=https://banglashield.vercel.app,https://banglashield.com`
+4. Render will automatically redeploy the service with the updated origin policy.
+
+---
+
 ## Security & Privacy Guarantees
 
 1. **Complete Network Isolation:** Submitted target URLs and message texts are never pinged, resolved, or requested. All parsing is done in-memory via Python's standard `urllib.parse` and regex.
 2. **Safe Logging (No Text Persistence):** The backend logs only operational telemetry (`input_length`, `status_code`, `risk_level`). Raw URLs and message contents are never written to disk, server logs, or third-party monitoring services.
 3. **Strict Input Sanitization:** Enforces length boundaries (2048 chars for URLs, 4096 chars for messages) and rejects unsupported schemes to prevent buffer abuse.
-4. **CORS Restricted:** Cross-Origin Resource Sharing is configured specifically for trusted local frontend origins (`http://localhost:3000`).
+4. **Strict CORS Whitelisting:** Cross-Origin Resource Sharing is strictly restricted to trusted frontend origins configured via `FRONTEND_ORIGIN` and `ALLOWED_ORIGINS`. Wildcard origins (`*`) are disallowed in production.
 
 ---
 

@@ -95,7 +95,7 @@ export function Sidebar({ currentTab = 'scanner', onSelectTab, backendOnline }: 
             <span>Architecture Stack</span>
           </div>
           <p className="text-slate-400 leading-relaxed mb-3">
-            Decoupled Next.js client communicating with local FastAPI heuristic microservices.
+            Decoupled Next.js client communicating with FastAPI heuristic microservices.
           </p>
           <div className="space-y-1.5 font-mono text-[11px] text-slate-400 border-t border-slate-800/80 pt-2">
             <div className="flex justify-between">

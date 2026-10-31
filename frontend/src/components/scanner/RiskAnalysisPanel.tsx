@@ -63,11 +63,14 @@ export function RiskAnalysisPanel({
             <p className="text-xs text-slate-300 leading-relaxed">
               {connectionError}
             </p>
-            <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-3 text-xs font-mono text-slate-300 space-y-1">
-              <span className="text-slate-500 block mb-1">To start the FastAPI backend:</span>
-              <p className="text-cyan-400">cd C:\Project\BanglaShield</p>
-              <p className="text-cyan-400">.\.venv\Scripts\Activate.ps1</p>
-              <p className="text-emerald-400">uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000</p>
+            <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-3 text-xs text-slate-300 space-y-1.5">
+              <span className="text-slate-400 font-semibold block">Troubleshooting Connection:</span>
+              <p className="text-slate-400 leading-relaxed text-[11px]">
+                If the backend is hosted on a free cloud tier (such as Render), it may take 30–60 seconds to spin up from an idle sleep state. Click &ldquo;Retry Health Check&rdquo; below once the instance awakens.
+              </p>
+              <p className="text-slate-500 text-[11px] font-mono pt-1 border-t border-slate-800/80">
+                For local development: <span className="text-cyan-400">uvicorn backend.app.main:app --reload</span>
+              </p>
             </div>
             {onRetry && (
               <button

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { ShieldAlert, Menu, X, Cpu } from 'lucide-react';
+import { API_BASE_URL } from '@/lib/api';
 
 interface NavbarProps {
   backendOnline?: boolean | null;
@@ -25,11 +26,11 @@ export function Navbar({ backendOnline }: NavbarProps) {
                 Bangla<span className="text-cyan-400">Shield</span>
               </span>
               <span className="rounded-full border border-cyan-500/30 bg-cyan-950/60 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-cyan-300 uppercase">
-                v0.1
+                v0.2
               </span>
             </div>
             <p className="text-[11px] text-slate-400 hidden sm:block">
-              Heuristic Cyber Defense & Regional Phishing Analysis
+              Heuristic Cyber Defense & Regional Scam Analysis
             </p>
           </div>
         </div>
@@ -52,7 +53,7 @@ export function Navbar({ backendOnline }: NavbarProps) {
             }`} />
             <span>
               {backendOnline === true
-                ? 'FastAPI Connected (127.0.0.1:8000)'
+                ? 'FastAPI Connected'
                 : backendOnline === false
                 ? 'FastAPI Disconnected'
                 : 'Checking API Status...'}
@@ -90,8 +91,8 @@ export function Navbar({ backendOnline }: NavbarProps) {
             <span className={`h-2 w-2 rounded-full ${backendOnline === true ? 'bg-emerald-400' : 'bg-rose-400'}`} />
             <span>{backendOnline === true ? 'FastAPI Backend Online' : 'FastAPI Backend Offline'}</span>
           </div>
-          <div className="text-xs text-slate-400">
-            Backend Endpoint: POST http://127.0.0.1:8000/api/v1/scan-url
+          <div className="text-xs text-slate-400 font-mono truncate">
+            Backend API: {API_BASE_URL}
           </div>
         </div>
       )}

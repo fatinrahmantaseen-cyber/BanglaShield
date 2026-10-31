@@ -208,7 +208,7 @@ export function MessageScannerForm({
       </div>
 
       <div className="mt-3 text-[11px] text-slate-400">
-        🛡️ <strong>Local Privacy Assured:</strong> BanglaShield inspects message text using the local FastAPI server. Content is never sent to third-party services or written to log files.
+        🛡️ <strong>Privacy Assured:</strong> BanglaShield inspects message text safely using the FastAPI server. Content is never sent to third-party services or written to log files.
       </div>
     </div>
   );

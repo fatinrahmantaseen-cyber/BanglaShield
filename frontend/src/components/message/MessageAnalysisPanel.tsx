@@ -67,6 +67,15 @@ export function MessageAnalysisPanel({
             <p className="text-xs text-slate-300 leading-relaxed">
               {connectionError}
             </p>
+            <div className="rounded-lg bg-slate-950/80 border border-slate-800 p-3 text-xs text-slate-300 space-y-1.5">
+              <span className="text-slate-400 font-semibold block">Troubleshooting Connection:</span>
+              <p className="text-slate-400 leading-relaxed text-[11px]">
+                If the backend is hosted on a free cloud tier (such as Render), it may take 30–60 seconds to spin up from an idle sleep state. Click &ldquo;Retry Health Check&rdquo; below once the instance awakens.
+              </p>
+              <p className="text-slate-500 text-[11px] font-mono pt-1 border-t border-slate-800/80">
+                For local development: <span className="text-cyan-400">uvicorn backend.app.main:app --reload</span>
+              </p>
+            </div>
             {onRetry && (
               <button
                 type="button"

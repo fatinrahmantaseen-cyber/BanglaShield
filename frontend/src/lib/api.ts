@@ -1,13 +1,18 @@
 /**
  * BanglaShield Backend API Client
  *
- * Safely sends URLs and messages to the local FastAPI backend for deterministic heuristic analysis.
+ * Safely sends URLs and messages to the FastAPI backend for deterministic heuristic analysis.
  * NEVER connects to the target URL or sends content to third-party services.
  */
 
 import { MessageAnalyzeResponse, UrlScanResponse } from '@/types/scanner';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000';
+const RAW_API_URL =
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://127.0.0.1:8000';
+
+export const API_BASE_URL = RAW_API_URL.replace(/\/+$/, '');
 
 export class BackendConnectionError extends Error {
   constructor(message: string) {
@@ -40,7 +45,7 @@ export async function scanUrlApi(targetUrl: string): Promise<UrlScanResponse> {
     });
   } catch {
     throw new BackendConnectionError(
-      `Cannot connect to the BanglaShield backend at ${API_BASE_URL}. Ensure the FastAPI server is running (e.g. 'uvicorn backend.app.main:app --reload').`
+      `Cannot connect to the BanglaShield backend at ${API_BASE_URL}. If hosted on a free cloud tier (such as Render), the instance may take up to a minute to wake up from an idle state. If running locally, ensure the FastAPI server is running.`
     );
   }
 
@@ -85,7 +90,7 @@ export async function analyzeMessageApi(rawMessage: string): Promise<MessageAnal
     });
   } catch {
     throw new BackendConnectionError(
-      `Cannot connect to the BanglaShield backend at ${API_BASE_URL}. Ensure the FastAPI server is running (e.g. 'uvicorn backend.app.main:app --reload').`
+      `Cannot connect to the BanglaShield backend at ${API_BASE_URL}. If hosted on a free cloud tier (such as Render), the instance may take up to a minute to wake up from an idle state. If running locally, ensure the FastAPI server is running.`
     );
   }
 

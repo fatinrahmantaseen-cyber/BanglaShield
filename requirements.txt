@@ -1,0 +1,3 @@
+# BanglaShield root dependencies reference for cloud deployment platforms (Render, etc.)
+-r backend/requirements.txt
+
