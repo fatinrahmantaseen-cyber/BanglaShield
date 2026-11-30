@@ -1,6 +1,5 @@
 """Tests for GET /health endpoint and CORS configuration."""
 
-import os
 from fastapi.testclient import TestClient
 from backend.app.core.config import Settings
 

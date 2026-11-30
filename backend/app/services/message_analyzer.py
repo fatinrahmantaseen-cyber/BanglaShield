@@ -1,15 +1,8 @@
 """BanglaShield Deterministic Scam Message Analyzer.
 
-Analyzes SMS and text messages for social-engineering patterns across:
-1. Bangla script
-2. Banglish (Bangla transliterated into Latin characters)
-3. English
-4. Mixed-language communications
-
-SECURITY ASSURANCES:
-- Zero Network Activity: Never fetches links, connects to URLs, or sends message content externally.
-- Safe Privacy: Never logs or stores raw message contents.
-- Transparent Heuristics: Does not claim to use machine learning or prove absolute malice/authenticity.
+Analyzes SMS and text messages for social-engineering patterns across
+Bangla script, Banglish (Latin transliteration), English, and mixed text.
+Never makes network requests or logs raw message contents.
 """
 
 from datetime import datetime, timezone
@@ -23,12 +16,7 @@ from ..schemas import MessageAnalyzeResponse, MessageIndicator
 
 class InvalidMessageError(ValueError):
     """Raised when an input message fails validation."""
-    pass
 
-
-# ---------------------------------------------------------------------------
-# Lexical & Pattern Dictionaries (Bangla, Banglish, English)
-# ---------------------------------------------------------------------------
 
 BRAND_PATTERNS = {
     "bkash": [r"\bbkash\b", r"বিকাশ", r"\bb-kash\b"],
@@ -85,7 +73,7 @@ CREDENTIAL_HARVEST_PATTERNS = [
     r"\bverify your otp\b", r"\bsend verification code\b", r"\bprovide password\b",
 ]
 
-# Patterns that indicate a DEFENSIVE legitimate advisory, not credential theft
+# Phrases indicating a defensive security warning rather than credential theft
 DEFENSIVE_ADVISORY_PATTERNS = [
     r"কাউকে.*বলবেন না",
     r"কাউকে.*দেবেন না",
@@ -139,13 +127,12 @@ DISCLAIMER_TEXT = (
 
 
 def extract_urls_safely(text: str) -> List[str]:
-    """Extract URLs from text using regex without making network connections."""
+    """Extract unique URLs from message text using regex without fetching them."""
     found = URL_REGEX.findall(text)
-    # Deduplicate while preserving order
     seen: Set[str] = set()
     unique_urls: List[str] = []
-    for u in found:
-        cleaned = u.rstrip(".,;!?:)")
+    for raw_match in found:
+        cleaned = raw_match.rstrip(".,;!?:)")
         if cleaned and cleaned not in seen:
             seen.add(cleaned)
             unique_urls.append(cleaned)
@@ -153,7 +140,7 @@ def extract_urls_safely(text: str) -> List[str]:
 
 
 def validate_message_input(raw_message: str) -> str:
-    """Validate message length and non-emptiness safely."""
+    """Validate message non-emptiness and length limits."""
     if not raw_message or not isinstance(raw_message, str):
         raise InvalidMessageError("Message text must not be empty.")
 
@@ -169,107 +156,109 @@ def validate_message_input(raw_message: str) -> str:
     return trimmed
 
 
-def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
-    """Analyze SMS or text message for deceptive social engineering patterns.
+def _matches_any(text: str, patterns: List[str]) -> bool:
+    """Return True if any regex pattern matches the text (case-insensitive)."""
+    return any(re.search(pat, text, re.IGNORECASE) for pat in patterns)
 
-    Zero outbound requests. Deterministic scoring.
-    """
+
+def _contains_suspicious_url(urls: List[str]) -> bool:
+    """Check if any extracted URL uses plaintext HTTP or a high-abuse TLD."""
+    for url in urls:
+        try:
+            to_parse = url if "://" in url else f"http://{url}"
+            parsed = urlsplit(to_parse)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme.lower() == "http" or any(host.endswith(tld) for tld in HIGH_ABUSE_TLDS):
+                return True
+        except Exception:
+            return True
+    return False
+
+
+def _evaluate_brand_indicator(
+    detected_brands: List[str],
+    has_risk_context: bool,
+    is_standard_transaction: bool,
+) -> MessageIndicator:
+    """Score brand mentions only when combined with suspicious context."""
+    brand_names = ", ".join(detected_brands).upper()
+    if has_risk_context and not is_standard_transaction:
+        return MessageIndicator(
+            id="brand-impersonation-risk",
+            category="brand_impersonation",
+            title=f"Potential Financial Brand Impersonation ({brand_names})",
+            description=(
+                f"Message references recognizable financial/telecom service(s) [{brand_names}] "
+                "in combination with high-pressure, payment, or credential request patterns."
+            ),
+            status="alert",
+            score_impact=25,
+        )
+
+    return MessageIndicator(
+        id="brand-mention-neutral",
+        category="brand_impersonation",
+        title=f"Brand Reference Observed ({brand_names})",
+        description=(
+            f"References brand [{brand_names}]. On its own, mentioning an institution is neutral "
+            "and does not classify a message as a scam."
+        ),
+        status="info",
+        score_impact=0,
+    )
+
+
+def _classify_message_risk(score: int) -> Tuple[str, str]:
+    """Map numeric message risk score (0-100) to risk level and summary."""
+    if score >= 50:
+        return (
+            "high",
+            "Multiple compounding social-engineering indicators detected. High likelihood of fraudulent lure.",
+        )
+    if score >= 20:
+        return (
+            "suspicious",
+            "Suspicious communication patterns observed (e.g. urgency, prize announcement, or link). Caution advised.",
+        )
+    return (
+        "low",
+        "No severe social-engineering scam indicators were identified in this message.",
+    )
+
+
+def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
+    """Analyze an SMS or text message for deceptive social-engineering patterns."""
     message = validate_message_input(raw_message)
     msg_lower = message.lower()
 
-    indicators: List[MessageIndicator] = []
-    cumulative_score = 0
+    detected_brands = [
+        brand for brand, patterns in BRAND_PATTERNS.items() if _matches_any(msg_lower, patterns)
+    ]
+    has_prize = _matches_any(msg_lower, PRIZE_PATTERNS)
+    has_urgency = _matches_any(msg_lower, URGENCY_PATTERNS)
+    has_defensive_warning = _matches_any(msg_lower, DEFENSIVE_ADVISORY_PATTERNS)
+    has_credential_request = (
+        _matches_any(msg_lower, CREDENTIAL_HARVEST_PATTERNS) and not has_defensive_warning
+    )
+    has_payment_demand = _matches_any(msg_lower, PAYMENT_DEMAND_PATTERNS)
+    is_standard_transaction = _matches_any(msg_lower, LEGIT_TRANSACTION_PATTERNS)
 
-    # 1. Detect Financial Brand Mentions
-    detected_brands = []
-    for brand, patterns in BRAND_PATTERNS.items():
-        if any(re.search(pat, msg_lower, re.IGNORECASE) for pat in patterns):
-            detected_brands.append(brand)
-
-    # 2. Detect Prize / Lottery Lure
-    prize_matches = [pat for pat in PRIZE_PATTERNS if re.search(pat, msg_lower, re.IGNORECASE)]
-    has_prize = len(prize_matches) > 0
-
-    # 3. Detect Urgency / Threat
-    urgency_matches = [pat for pat in URGENCY_PATTERNS if re.search(pat, msg_lower, re.IGNORECASE)]
-    has_urgency = len(urgency_matches) > 0
-
-    # 4. Detect Defensive Security Warnings vs Credential Harvesting
-    has_defensive_warning = any(re.search(pat, msg_lower, re.IGNORECASE) for pat in DEFENSIVE_ADVISORY_PATTERNS)
-    credential_matches = [pat for pat in CREDENTIAL_HARVEST_PATTERNS if re.search(pat, msg_lower, re.IGNORECASE)]
-    has_credential_request = len(credential_matches) > 0 and not has_defensive_warning
-
-    # 5. Detect Advance Fee / Suspicious Payment Demand
-    payment_matches = [pat for pat in PAYMENT_DEMAND_PATTERNS if re.search(pat, msg_lower, re.IGNORECASE)]
-    has_payment_demand = len(payment_matches) > 0
-
-    # 6. Extract and inspect embedded URLs
     extracted_urls = extract_urls_safely(message)
     has_urls = len(extracted_urls) > 0
-    has_suspicious_url = False
+    has_suspicious_url = _contains_suspicious_url(extracted_urls) if has_urls else False
 
-    if has_urls:
-        for url in extracted_urls:
-            url_lower = url.lower()
-            try:
-                # Add scheme if missing for parsing
-                to_parse = url if "://" in url else f"http://{url}"
-                parsed = urlsplit(to_parse)
-                host = parsed.hostname or ""
-                # Check for HTTP or suspicious TLD
-                if parsed.scheme == "http" or any(host.endswith(tld) for tld in HIGH_ABUSE_TLDS):
-                    has_suspicious_url = True
-                    break
-            except Exception:
-                has_suspicious_url = True
+    indicators: List[MessageIndicator] = []
 
-    # 7. Detect Legitimate Transactional Indicators
-    is_standard_transaction = any(re.search(pat, msg_lower, re.IGNORECASE) for pat in LEGIT_TRANSACTION_PATTERNS)
-
-    # -----------------------------------------------------------------------
-    # Combination Rules & Heuristic Score Derivation
-    # -----------------------------------------------------------------------
-
-    # Indicator A: Brand Context Evaluation
     if detected_brands:
-        brand_names = ", ".join(detected_brands).upper()
-        if (has_urgency or has_credential_request or has_payment_demand or has_suspicious_url) and not is_standard_transaction:
-            # Correlated brand impersonation
-            cumulative_score += 25
-            indicators.append(
-                MessageIndicator(
-                    id="brand-impersonation-risk",
-                    category="brand_impersonation",
-                    title=f"Potential Financial Brand Impersonation ({brand_names})",
-                    description=(
-                        f"Message references recognizable financial/telecom service(s) [{brand_names}] "
-                        "in combination with high-pressure, payment, or credential request patterns."
-                    ),
-                    status="alert",
-                    score_impact=25,
-                )
-            )
-        else:
-            # Benign or neutral mention of brand
-            indicators.append(
-                MessageIndicator(
-                    id="brand-mention-neutral",
-                    category="brand_impersonation",
-                    title=f"Brand Reference Observed ({brand_names})",
-                    description=(
-                        f"References brand [{brand_names}]. On its own, mentioning an institution is neutral "
-                        "and does not classify a message as a scam."
-                    ),
-                    status="info",
-                    score_impact=0,
-                )
-            )
+        has_risk_context = (
+            has_urgency or has_credential_request or has_payment_demand or has_suspicious_url
+        )
+        indicators.append(
+            _evaluate_brand_indicator(detected_brands, has_risk_context, is_standard_transaction)
+        )
 
-    # Indicator B: Prize / Lottery Claim
     if has_prize:
         if has_payment_demand:
-            # Classic advance-fee 419 lottery lure
-            cumulative_score += 55
             indicators.append(
                 MessageIndicator(
                     id="prize-advance-fee-lure",
@@ -284,7 +273,6 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
                 )
             )
         else:
-            cumulative_score += 25
             indicators.append(
                 MessageIndicator(
                     id="prize-claim-unsolicited",
@@ -299,10 +287,8 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
                 )
             )
 
-    # Indicator C: Artificial Urgency or Threat
     if has_urgency:
         if has_credential_request or has_urls:
-            cumulative_score += 30
             indicators.append(
                 MessageIndicator(
                     id="urgency-coercive-pressure",
@@ -317,7 +303,6 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
                 )
             )
         else:
-            cumulative_score += 15
             indicators.append(
                 MessageIndicator(
                     id="urgency-pressure-tactic",
@@ -332,7 +317,6 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
                 )
             )
 
-    # Indicator D: Credential Harvesting vs Defensive Advisory
     if has_defensive_warning:
         indicators.append(
             MessageIndicator(
@@ -348,7 +332,6 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
             )
         )
     elif has_credential_request:
-        cumulative_score += 40
         indicators.append(
             MessageIndicator(
                 id="credential-harvesting-request",
@@ -363,9 +346,7 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
             )
         )
 
-    # Indicator E: Suspicious Payment / Advance Fee Demand (if not already counted with prize)
     if has_payment_demand and not has_prize:
-        cumulative_score += 35
         indicators.append(
             MessageIndicator(
                 id="suspicious-payment-request",
@@ -379,10 +360,8 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
             )
         )
 
-    # Indicator F: Embedded URLs
     if has_urls:
         if has_suspicious_url:
-            cumulative_score += 25
             indicators.append(
                 MessageIndicator(
                     id="link-suspicious-present",
@@ -397,12 +376,12 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
                 )
             )
         else:
-            cumulative_score += 10
+            plural = "s" if len(extracted_urls) > 1 else ""
             indicators.append(
                 MessageIndicator(
                     id="link-standard-present",
                     category="suspicious_link",
-                    title=f"Web Link Present ({len(extracted_urls)} URL{'s' if len(extracted_urls)>1 else ''})",
+                    title=f"Web Link Present ({len(extracted_urls)} URL{plural})",
                     description=(
                         "Message contains embedded web address(es). Inspect link destination carefully before interacting."
                     ),
@@ -411,7 +390,6 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
                 )
             )
 
-    # Indicator G: Normal Transactional Baseline Credit
     if is_standard_transaction and not (has_credential_request or has_payment_demand):
         indicators.append(
             MessageIndicator(
@@ -427,7 +405,6 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
             )
         )
 
-    # If no risk indicators were triggered at all
     if not indicators:
         indicators.append(
             MessageIndicator(
@@ -440,18 +417,9 @@ def analyze_scam_message(raw_message: str) -> MessageAnalyzeResponse:
             )
         )
 
+    cumulative_score = sum(ind.score_impact for ind in indicators)
     final_score = min(100, max(0, cumulative_score))
-
-    # Determine risk category
-    if final_score >= 50:
-        risk_level = "high"
-        summary = "Multiple compounding social-engineering indicators detected. High likelihood of fraudulent lure."
-    elif final_score >= 20:
-        risk_level = "suspicious"
-        summary = "Suspicious communication patterns observed (e.g. urgency, prize announcement, or link). Caution advised."
-    else:
-        risk_level = "low"
-        summary = "No severe social-engineering scam indicators were identified in this message."
+    risk_level, summary = _classify_message_risk(final_score)
 
     return MessageAnalyzeResponse(
         risk_level=risk_level,

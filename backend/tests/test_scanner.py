@@ -98,6 +98,19 @@ def test_scan_excessive_subdomains(client: TestClient):
     assert sub_ind["status"] == "warning"
 
 
+def test_scan_non_standard_port(client: TestClient):
+    """Test non-standard port specification is flagged as a warning."""
+    response = client.post(
+        "/api/v1/scan-url",
+        json={"url": "https://example.com:8443/login"},
+    )
+    assert response.status_code == 200
+    data = response.json()
+    port_ind = next(ind for ind in data["indicators"] if ind["id"] == "struct-non-standard-port")
+    assert port_ind["status"] == "warning"
+    assert port_ind["score_impact"] == 15
+
+
 @pytest.mark.parametrize(
     "invalid_scheme_url",
     [

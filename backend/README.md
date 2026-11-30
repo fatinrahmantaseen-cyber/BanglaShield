@@ -182,7 +182,7 @@ Analyzes an SMS or text message across Bangla, Banglish, and English for decepti
 
 ## 4. Running Automated Tests
 
-To run the complete test suite (39 tests):
+To run the complete test suite (40 tests):
 
 ```powershell
 .\.venv\Scripts\pytest.exe backend/tests -v

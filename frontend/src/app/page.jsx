@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { Radar, MessageSquareWarning } from 'lucide-react';
 import { Navbar } from '@/components/layout/Navbar';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { NoticeBanner } from '@/components/dashboard/NoticeBanner';
 import { SecurityCards } from '@/components/dashboard/SecurityCards';
+import { ThreatPatternsView } from '@/components/dashboard/ThreatPatternsView';
+import { ArchitectureView } from '@/components/dashboard/ArchitectureView';
 import { UrlScannerForm } from '@/components/scanner/UrlScannerForm';
 import { RiskAnalysisPanel } from '@/components/scanner/RiskAnalysisPanel';
 import { RecentScans } from '@/components/scanner/RecentScans';
@@ -17,39 +19,40 @@ import {
   analyzeMessageApi,
   checkBackendHealth,
   BackendConnectionError,
-  ValidationError
 } from '@/lib/api';
-import {
-  ScanResult,
-  ScanHistoryItem,
-  MessageScanResult,
-  MessageHistoryItem,
-  SessionMetrics
-} from '@/types/scanner';
+
+function computeMetrics(history) {
+  return {
+    totalScans: history.length,
+    highRiskCount: history.filter((item) => item.risk_level === 'high').length,
+    suspiciousCount: history.filter((item) => item.risk_level === 'suspicious').length,
+    lowRiskCount: history.filter((item) => item.risk_level === 'low').length,
+  };
+}
 
 export default function DashboardPage() {
-  const [currentTab, setCurrentTab] = useState<string>('scanner');
+  const [currentTab, setCurrentTab] = useState('scanner');
 
   // URL Scanner state
-  const [currentUrlResult, setCurrentUrlResult] = useState<ScanResult | null>(null);
-  const [isUrlLoading, setIsUrlLoading] = useState<boolean>(false);
-  const [urlHistory, setUrlHistory] = useState<ScanHistoryItem[]>([]);
-  const [urlResultCache, setUrlResultCache] = useState<Record<string, ScanResult>>({});
-  const [prefilledUrl, setPrefilledUrl] = useState<string>('');
+  const [currentUrlResult, setCurrentUrlResult] = useState(null);
+  const [isUrlLoading, setIsUrlLoading] = useState(false);
+  const [urlHistory, setUrlHistory] = useState([]);
+  const [urlResultCache, setUrlResultCache] = useState({});
+  const [prefilledUrl, setPrefilledUrl] = useState('');
+  const [prefillVersion, setPrefillVersion] = useState(0);
 
   // Message Scanner state
-  const [currentMessageResult, setCurrentMessageResult] = useState<MessageScanResult | null>(null);
-  const [isMessageLoading, setIsMessageLoading] = useState<boolean>(false);
-  const [messageHistory, setMessageHistory] = useState<MessageHistoryItem[]>([]);
-  const [messageResultCache, setMessageResultCache] = useState<Record<string, MessageScanResult>>({});
+  const [currentMessageResult, setCurrentMessageResult] = useState(null);
+  const [isMessageLoading, setIsMessageLoading] = useState(false);
+  const [messageHistory, setMessageHistory] = useState([]);
+  const [messageResultCache, setMessageResultCache] = useState({});
 
-  // Backend connection state
-  const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
-  const [connectionError, setConnectionError] = useState<string | null>(null);
-  const [urlServerError, setUrlServerError] = useState<string | null>(null);
-  const [messageServerError, setMessageServerError] = useState<string | null>(null);
+  // Backend connection and error state
+  const [backendOnline, setBackendOnline] = useState(null);
+  const [connectionError, setConnectionError] = useState(null);
+  const [urlServerError, setUrlServerError] = useState(null);
+  const [messageServerError, setMessageServerError] = useState(null);
 
-  // Check health on mount
   const verifyHealth = useCallback(async () => {
     const health = await checkBackendHealth();
     if (health && health.status === 'healthy') {
@@ -71,63 +74,45 @@ export default function DashboardPage() {
         setBackendOnline(false);
       }
     });
+
     return () => {
       isMounted = false;
     };
   }, []);
 
-  // Compute metrics based on active tab
-  const urlMetrics: SessionMetrics = {
-    totalScans: urlHistory.length,
-    highRiskCount: urlHistory.filter((h) => h.risk_level === 'high').length,
-    suspiciousCount: urlHistory.filter((h) => h.risk_level === 'suspicious').length,
-    lowRiskCount: urlHistory.filter((h) => h.risk_level === 'low').length,
-  };
+  const urlMetrics = computeMetrics(urlHistory);
+  const messageMetrics = computeMetrics(messageHistory);
 
-  const messageMetrics: SessionMetrics = {
-    totalScans: messageHistory.length,
-    highRiskCount: messageHistory.filter((h) => h.risk_level === 'high').length,
-    suspiciousCount: messageHistory.filter((h) => h.risk_level === 'suspicious').length,
-    lowRiskCount: messageHistory.filter((h) => h.risk_level === 'low').length,
-  };
-
-  // -------------------------------------------------------------------------
-  // URL Scan Handlers
-  // -------------------------------------------------------------------------
-  const handleUrlScan = async (url: string) => {
+  const handleUrlScan = async (url) => {
     setIsUrlLoading(true);
     setUrlServerError(null);
     setConnectionError(null);
 
     try {
       const apiResponse = await scanUrlApi(url);
-      const result: ScanResult = {
+      const result = {
         ...apiResponse,
         id: `scan-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-        source: 'api',
       };
 
       setCurrentUrlResult(result);
       setBackendOnline(true);
       setUrlResultCache((prev) => ({ ...prev, [result.id]: result }));
 
-      const historyItem: ScanHistoryItem = {
+      const historyItem = {
         id: result.id,
         url: result.url,
         hostname: result.hostname,
         timestamp: result.timestamp,
         risk_level: result.risk_level,
         risk_score: result.risk_score,
-        source: 'api',
       };
 
       setUrlHistory((prev) => [historyItem, ...prev.filter((item) => item.url !== result.url)]);
-    } catch (err: unknown) {
+    } catch (err) {
       if (err instanceof BackendConnectionError) {
         setBackendOnline(false);
         setConnectionError(err.message);
-        setUrlServerError(err.message);
-      } else if (err instanceof ValidationError) {
         setUrlServerError(err.message);
       } else if (err instanceof Error) {
         setUrlServerError(err.message);
@@ -139,7 +124,7 @@ export default function DashboardPage() {
     }
   };
 
-  const handleSelectHistoricalUrl = (item: ScanHistoryItem) => {
+  const handleSelectHistoricalUrl = (item) => {
     if (urlResultCache[item.id]) {
       setCurrentUrlResult(urlResultCache[item.id]);
       setUrlServerError(null);
@@ -151,18 +136,16 @@ export default function DashboardPage() {
     setUrlResultCache({});
   };
 
-  // -------------------------------------------------------------------------
-  // Message Scan Handlers
-  // -------------------------------------------------------------------------
-  const handleMessageScan = async (messageText: string) => {
+  const handleMessageScan = async (messageText) => {
     setIsMessageLoading(true);
     setMessageServerError(null);
     setConnectionError(null);
 
     try {
       const apiResponse = await analyzeMessageApi(messageText);
-      const snippet = messageText.length > 90 ? `${messageText.substring(0, 87)}...` : messageText;
-      const result: MessageScanResult = {
+      const snippet =
+        messageText.length > 90 ? `${messageText.substring(0, 87)}...` : messageText;
+      const result = {
         ...apiResponse,
         id: `msg-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
         messageSnippet: snippet,
@@ -172,7 +155,7 @@ export default function DashboardPage() {
       setBackendOnline(true);
       setMessageResultCache((prev) => ({ ...prev, [result.id]: result }));
 
-      const historyItem: MessageHistoryItem = {
+      const historyItem = {
         id: result.id,
         snippet,
         timestamp: result.timestamp,
@@ -180,13 +163,14 @@ export default function DashboardPage() {
         risk_score: result.risk_score,
       };
 
-      setMessageHistory((prev) => [historyItem, ...prev.filter((item) => item.snippet !== snippet)]);
-    } catch (err: unknown) {
+      setMessageHistory((prev) => [
+        historyItem,
+        ...prev.filter((item) => item.snippet !== snippet),
+      ]);
+    } catch (err) {
       if (err instanceof BackendConnectionError) {
         setBackendOnline(false);
         setConnectionError(err.message);
-        setMessageServerError(err.message);
-      } else if (err instanceof ValidationError) {
         setMessageServerError(err.message);
       } else if (err instanceof Error) {
         setMessageServerError(err.message);
@@ -198,7 +182,7 @@ export default function DashboardPage() {
     }
   };
 
-  const handleSelectHistoricalMessage = (item: MessageHistoryItem) => {
+  const handleSelectHistoricalMessage = (item) => {
     if (messageResultCache[item.id]) {
       setCurrentMessageResult(messageResultCache[item.id]);
       setMessageServerError(null);
@@ -210,70 +194,56 @@ export default function DashboardPage() {
     setMessageResultCache({});
   };
 
-  // Switch to URL scanner and pre-fill extracted URL
-  const handleInspectExtractedUrl = (url: string) => {
+  const handleInspectExtractedUrl = (url) => {
     setPrefilledUrl(url);
+    setPrefillVersion((prev) => prev + 1);
     setCurrentTab('scanner');
   };
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-slate-100 flex flex-col font-sans">
-      {/* Top Application Bar */}
+    <div className="app-shell">
       <Navbar backendOnline={backendOnline} />
 
-      {/* Main Content Area */}
-      <main className="flex-1 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8 py-6 space-y-6">
-
-        {/* Educational & Architecture Notice Banner */}
+      <main className="main-container">
         <NoticeBanner backendOnline={backendOnline} />
 
-        {/* Responsive Layout with Sidebar and Workspace */}
-        <div className="flex flex-col lg:flex-row gap-6">
-
-          {/* Navigation Sidebar */}
+        <div className="dashboard-layout">
           <Sidebar
             currentTab={currentTab}
             onSelectTab={setCurrentTab}
             backendOnline={backendOnline}
           />
 
-          {/* Primary Security Workspace */}
-          <div className="flex-1 space-y-6">
-
-            {/* Top Workspace Tab Selector (Mobile / Quick Switcher) */}
-            <div className="flex border-b border-slate-800 bg-slate-900/40 rounded-xl p-1.5 gap-2 backdrop-blur-sm">
+          <div className="workspace">
+            <div className="tab-switcher" role="tablist" aria-label="Primary scanners">
               <button
                 type="button"
+                role="tab"
+                aria-selected={currentTab === 'scanner'}
                 onClick={() => setCurrentTab('scanner')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold transition-all ${
-                  currentTab === 'scanner'
-                    ? 'bg-gradient-to-r from-cyan-500/20 to-blue-600/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-                }`}
+                className={`tab-btn ${currentTab === 'scanner' ? 'tab-btn-active' : ''}`}
               >
-                <Radar className="h-4 w-4" />
+                <Radar className="icon-sm" aria-hidden="true" />
                 <span>URL Heuristic Scanner</span>
               </button>
 
               <button
                 type="button"
+                role="tab"
+                aria-selected={currentTab === 'sms'}
                 onClick={() => setCurrentTab('sms')}
-                className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold transition-all ${
-                  currentTab === 'sms'
-                    ? 'bg-gradient-to-r from-cyan-500/20 to-blue-600/20 text-cyan-300 border border-cyan-500/40 shadow-sm'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
-                }`}
+                className={`tab-btn ${currentTab === 'sms' ? 'tab-btn-active' : ''}`}
               >
-                <MessageSquareWarning className="h-4 w-4" />
-                <span>SMS & Scam Message Classifier</span>
+                <MessageSquareWarning className="icon-sm" aria-hidden="true" />
+                <span>SMS &amp; Scam Message Classifier</span>
               </button>
             </div>
 
-            {/* TAB 1: URL Scanner Workspace */}
             {currentTab === 'scanner' && (
-              <div className="space-y-6">
-                <SecurityCards metrics={urlMetrics} />
+              <div className="workspace-stack">
+                <SecurityCards metrics={urlMetrics} itemLabel="URLs" />
                 <UrlScannerForm
+                  key={prefillVersion}
                   onScan={handleUrlScan}
                   isLoading={isUrlLoading}
                   serverError={urlServerError}
@@ -294,10 +264,9 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {/* TAB 2: SMS & Scam Message Classifier Workspace */}
             {currentTab === 'sms' && (
-              <div className="space-y-6">
-                <SecurityCards metrics={messageMetrics} />
+              <div className="workspace-stack">
+                <SecurityCards metrics={messageMetrics} itemLabel="Messages" />
                 <MessageScannerForm
                   onAnalyze={handleMessageScan}
                   isLoading={isMessageLoading}
@@ -319,19 +288,19 @@ export default function DashboardPage() {
               </div>
             )}
 
+            {currentTab === 'threat-feed' && <ThreatPatternsView />}
+            {currentTab === 'architecture' && <ArchitectureView />}
           </div>
         </div>
-
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-slate-800/80 bg-slate-950/60 py-6 text-center text-xs text-slate-400">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
+      <footer className="app-footer">
+        <div className="footer-inner">
           <p>
-            <strong>BanglaShield</strong> — AI-Powered Cybersecurity Portfolio Project.
+            <strong>BanglaShield</strong> — Cybersecurity Heuristic Analysis Portfolio Project.
           </p>
-          <p className="text-[11px] text-slate-400">
-            Current Stage: URL Scanner & Bangla/Banglish Scam Message Classifier • Offline Heuristic Engine
+          <p className="footer-subtext">
+            URL Scanner &amp; Bangla/Banglish Scam Message Classifier • Offline Heuristic Engine
           </p>
         </div>
       </footer>
